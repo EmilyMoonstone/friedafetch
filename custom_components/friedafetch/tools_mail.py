@@ -183,6 +183,53 @@ class SendMail(ICloudTool):
         return result
 
 
+class CreateDraft(ICloudTool):
+    name = "mail_create_draft"
+    feature = "mail"
+    writes = True
+    description = (
+        "Save an e-mail as a draft in the drafts folder, optionally as a reply to an existing message "
+        "(reply_to_uid + reply_to_mailbox; the subject then defaults to 'Re: ...' and the original is quoted). "
+        "Nothing is sent: the user reviews, edits and sends the draft in their mail program. Recipients are optional. "
+        "Prefer this over mail_send when the user asks you to write, prepare or draft an e-mail."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Optional("to", description="Recipient e-mail addresses (optional for a draft)"): [str],
+            vol.Optional("subject"): str,
+            vol.Required("body", description="Message text (plain text unless html=true)"): str,
+            vol.Optional("cc"): [str],
+            vol.Optional("bcc"): [str],
+            vol.Optional("html", description="Body is HTML"): bool,
+            vol.Optional("reply_to_uid"): int,
+            vol.Optional("reply_to_mailbox"): str,
+            vol.Optional("mailbox", description="Folder for the draft; default the account's drafts folder"): str,
+        }
+    )
+
+    async def run(self, hass, args):
+        if not args.get("subject") and args.get("reply_to_uid") is None:
+            raise ValueError("subject is required for a new e-mail")
+        if args.get("reply_to_uid") is not None:
+            self._mailbox(args, "reply_to_mailbox")
+        mail = self.clients.mail
+        box = args.get("mailbox") or await mail.async_special_mailbox("drafts")
+        if not box:
+            raise ValueError("The account has no drafts folder; pass 'mailbox' to choose one")
+        self.clients.guard.check_mailbox_writable(box)
+        return await mail.async_save_draft(
+            to=list(args.get("to") or []),
+            subject=args.get("subject") or "",
+            body=args["body"],
+            cc=args.get("cc"),
+            bcc=args.get("bcc"),
+            html=bool(args.get("html")),
+            reply_to_mailbox=args.get("reply_to_mailbox"),
+            reply_to_uid=args.get("reply_to_uid"),
+            mailbox=box,
+        )
+
+
 _UID_PARAMS = {
     vol.Optional("uid", description="A single message uid"): int,
     vol.Optional("uids", description="Several message uids; processed in one IMAP command"): [int],

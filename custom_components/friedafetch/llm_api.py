@@ -57,6 +57,7 @@ from .tools_calendar import CreateEvent, DeleteEvent, GetEvent, ListCalendars, L
 from .tools_contacts import CreateContact, DeleteContact, GetContact, SearchContacts, UpdateContact
 from .tools_insights import FindDuplicateContacts, FindFreeTime, UpcomingBirthdays
 from .tools_mail import (
+    CreateDraft,
     DeleteMail,
     GetMail,
     ListMailboxes,
@@ -140,6 +141,7 @@ ALL_TOOLS: list[type[ICloudTool]] = [
     SearchMail,
     GetMail,
     SendMail,
+    CreateDraft,
     MarkMail,
     MoveMail,
     DeleteMail,

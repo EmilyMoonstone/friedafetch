@@ -26,6 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 _UIDVALIDITY_RE = re.compile(r"UIDVALIDITY (\d+)", re.IGNORECASE)
 _HIGHESTMODSEQ_RE = re.compile(r"HIGHESTMODSEQ (\d+)", re.IGNORECASE)
 _STATUS_ITEMS_RE = re.compile(r"\(([^()]*)\)\s*$")
+_APPENDUID_RE = re.compile(r"APPENDUID (\d+) (\d+)", re.IGNORECASE)
 
 _FETCH_START_RE = re.compile(rb"^\*?\s*(\d+) FETCH \((.*)$", re.DOTALL)
 _LITERAL_RE = re.compile(rb"\{(\d+)\}\s*$")
@@ -1114,16 +1115,23 @@ class ICloudMail:
 
         return await self._run(op)
 
-    async def async_append(self, mailbox: str, message: bytes, flags: str | None = "\\Seen") -> None:
-        async def op(client: aioimaplib.IMAP4_SSL) -> None:
+    async def async_append(self, mailbox: str, message: bytes, flags: str | None = "\\Seen") -> int | None:
+        """Store a message in a mailbox; returns its uid when the server reports it (UIDPLUS, RFC 4315)."""
+
+        async def op(client: aioimaplib.IMAP4_SSL) -> int | None:
             response = await client.append(message, mailbox=quote_mailbox(mailbox), flags=flags)
             if response.result != "OK":
                 raise MailError(f"APPEND failed: {response.lines}")
+            for line in response.lines:
+                text = line.decode(errors="replace") if isinstance(line, (bytes, bytearray)) else str(line)
+                if m := _APPENDUID_RE.search(text):
+                    return int(m.group(2))
+            return None
 
-        await self._run(op)
+        return await self._run(op)
 
     # --------------------------------------------------------------- send
-    async def async_send(
+    async def _compose(
         self,
         *,
         to: list[str],
@@ -1134,15 +1142,21 @@ class ICloudMail:
         html: bool = False,
         reply_to_mailbox: str | None = None,
         reply_to_uid: int | None = None,
-    ) -> dict[str, Any]:
-        if not to and not cc and not bcc:
-            raise MailError("At least one recipient is required")
+        keep_bcc: bool = False,
+    ) -> EmailMessage:
+        """Build a new message or a reply (threading headers, 'Re:' subject, quoted original).
+
+        Bcc stays out of the headers of a mail that is sent; a draft keeps it (``keep_bcc``) so the mail program
+        shows it when the user opens the draft.
+        """
         msg = EmailMessage(policy=policy.SMTP)
         msg["From"] = self.from_address
         if to:
             msg["To"] = ", ".join(to)
         if cc:
             msg["Cc"] = ", ".join(cc)
+        if bcc and keep_bcc:
+            msg["Bcc"] = ", ".join(bcc)
         msg["Subject"] = subject
         msg["Date"] = format_datetime(datetime.now(UTC))
         msg["Message-ID"] = make_msgid(domain=self.from_address.split("@")[-1] or "icloud.com")
@@ -1168,6 +1182,32 @@ class ICloudMail:
             text = body if quoted is None else f"{body}\n\n{quoted}"
             msg.set_content(text)
             msg.add_alternative(text_to_html(text), subtype="html")
+        return msg
+
+    async def async_send(
+        self,
+        *,
+        to: list[str],
+        subject: str,
+        body: str,
+        cc: list[str] | None = None,
+        bcc: list[str] | None = None,
+        html: bool = False,
+        reply_to_mailbox: str | None = None,
+        reply_to_uid: int | None = None,
+    ) -> dict[str, Any]:
+        if not to and not cc and not bcc:
+            raise MailError("At least one recipient is required")
+        msg = await self._compose(
+            to=to,
+            subject=subject,
+            body=body,
+            cc=cc,
+            bcc=bcc,
+            html=html,
+            reply_to_mailbox=reply_to_mailbox,
+            reply_to_uid=reply_to_uid,
+        )
         sent_box = await self._deliver(msg, [*to, *(cc or []), *(bcc or [])])
         if reply_to_uid is not None:
             try:
@@ -1186,6 +1226,49 @@ class ICloudMail:
             "bcc": bcc or [],
             "subject": msg["Subject"],
             "stored_in": sent_box,
+        }
+
+    async def async_save_draft(
+        self,
+        *,
+        subject: str,
+        body: str,
+        to: list[str] | None = None,
+        cc: list[str] | None = None,
+        bcc: list[str] | None = None,
+        html: bool = False,
+        reply_to_mailbox: str | None = None,
+        reply_to_uid: int | None = None,
+        mailbox: str | None = None,
+    ) -> dict[str, Any]:
+        """Store a message in the drafts folder (IMAP APPEND with \\Draft); nothing is sent.
+
+        The user opens, edits and sends it in their mail program. Recipients are optional for a draft.
+        """
+        box = mailbox or await self.async_special_mailbox("drafts")
+        if not box:
+            raise MailError("The account has no drafts folder; pass 'mailbox' to choose one")
+        msg = await self._compose(
+            to=list(to or []),
+            subject=subject,
+            body=body,
+            cc=cc,
+            bcc=bcc,
+            html=html,
+            reply_to_mailbox=reply_to_mailbox,
+            reply_to_uid=reply_to_uid,
+            keep_bcc=True,
+        )
+        uid = await self.async_append(box, msg.as_bytes(), flags="\\Draft \\Seen")
+        return {
+            "message_id": msg["Message-ID"],
+            "to": list(to or []),
+            "cc": cc or [],
+            "bcc": bcc or [],
+            "subject": msg["Subject"],
+            "mailbox": box,
+            "uid": uid,
+            "sent": False,
         }
 
     async def async_forward(self, mailbox: str, uid: int, to: list[str], *, note: str = "") -> dict[str, Any]:

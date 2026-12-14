@@ -106,7 +106,7 @@ async def test_tools_list(hass: HomeAssistant, entry: MockConfigEntry, hass_clie
     client = await hass_client()
     data = await _rpc(client, "tools/list")
     tools = {tool["name"]: tool for tool in data["result"]["tools"]}
-    assert len(tools) == 29  # with mail_save_attachments: Frieda's own attachment folder is always there
+    assert len(tools) == 30  # with mail_save_attachments: Frieda's own attachment folder is always there
     assert "calendar_list" in tools
     assert "mail_delete" in tools
 
@@ -394,7 +394,7 @@ async def test_unload_disables_endpoint(hass: HomeAssistant, entry: MockConfigEn
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     data = await _rpc(client, "tools/list")
-    assert len(data["result"]["tools"]) == 29
+    assert len(data["result"]["tools"]) == 30
 
 
 async def test_two_accounts_merge_tools(hass: HomeAssistant, mock_discover: AsyncMock, hass_client) -> None:
@@ -403,7 +403,7 @@ async def test_two_accounts_merge_tools(hass: HomeAssistant, mock_discover: Asyn
     client = await hass_client()
     data = await _rpc(client, "tools/list")
     tools = {tool["name"]: tool for tool in data["result"]["tools"]}
-    assert len(tools) == 58
+    assert len(tools) == 60
     suffix = "_icloud_other"  # an older iCloud account exists, so the address is added
     assert "calendar_list" in tools
     assert f"calendar_list{suffix}" in tools

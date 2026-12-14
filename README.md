@@ -36,7 +36,7 @@ account can use.
 |-----------|---------------------|-------------------------------------------------------------|------------------------------------------------------------------|
 | Calendar  | CalDAV              | list calendars, search/read events (recurrences expanded)   | create, update (incl. RRULE) and delete events                   |
 | Contacts  | CardDAV             | search (name, mail, phone, company …) and read contacts     | create, update and delete contacts                               |
-| E-mail    | IMAP + SMTP         | mailboxes, search/filter, read mail (text, attachment list) | send/reply, mark read/flagged, move, trash – many uids at once   |
+| E-mail    | IMAP + SMTP         | mailboxes, search/filter, read mail (text, attachment list) | send/reply, drafts, mark read/flagged, move, trash – many uids at once |
 | Notes     | IMAP folder `Notes` | list/search/read notes                                      | create, update and delete notes                                  |
 | Rules     | –                   | with the extension [Frieda Postfach](https://github.com/nadeo360/friedafetch-mail) | inbox rules, push, daily overview          |
 | Insights  | all of the above    | mailbox statistics, free time slots, birthdays, duplicate contacts | unsubscribe from newsletters, store attachments (receipts) |
@@ -299,6 +299,7 @@ Calendar, contact and note tools only appear where the provider has them.
 | `mail_search`     | filter mail (sender, subject, full text, date range, unseen, flagged)       |
 | `mail_get`        | read a mail (text, optional HTML, attachment list, optional raw headers)    |
 | `mail_send`       | send or reply (quote, In-Reply-To, copy in the sent folder)                 |
+| `mail_create_draft` | save a new mail or a reply as a draft in the drafts folder; nothing is sent, the user sends it from their mail program (works when sending is switched off) |
 | `mail_mark`       | read/unread, flagged/unflagged – one or many uids (`uids`) at once          |
 | `mail_move`       | move to another folder – one or many uids with a single IMAP command        |
 | `mail_delete`     | move to trash (or delete permanently when already in trash) – one or many uids |

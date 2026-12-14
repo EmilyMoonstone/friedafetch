@@ -28,6 +28,7 @@ async def test_every_tool_has_the_area_it_should(hass: HomeAssistant, mock_disco
         "mail_send": "send",
         "mail_unsubscribe": "send",  # an unsubscription may send a mail
         "mail_move": "mail",
+        "mail_create_draft": "mail",
         "mail_mark": "mail",
         "mail_save_attachments": "mail",
         "calendar_create_event": "calendar",

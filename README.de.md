@@ -38,7 +38,7 @@ die das Konto auch kann.
 |-----------|--------------------|-----------------------------------------|---------------------------------------------------------------|
 | Kalender  | CalDAV             | Kalender auflisten, Termine (inkl. Serien) suchen/lesen | Termin anlegen, ändern (inkl. RRULE), löschen       |
 | Kontakte  | CardDAV            | Kontakte suchen (Name, Mail, Telefon, Firma …), lesen | Kontakt anlegen, ändern, löschen                    |
-| E-Mail    | IMAP + SMTP        | Postfächer, Suche/Filter, Mail lesen (Text, Anhänge-Liste) | Senden/Antworten, gelesen/markiert, verschieben, Papierkorb |
+| E-Mail    | IMAP + SMTP        | Postfächer, Suche/Filter, Mail lesen (Text, Anhänge-Liste) | Senden/Antworten, Entwürfe, gelesen/markiert, verschieben, Papierkorb |
 | Notizen   | IMAP-Ordner `Notes`| Notizen auflisten/suchen/lesen          | Notiz anlegen, ändern, löschen                                |
 | Regeln    | –                  | mit der Erweiterung [Frieda Postfach](https://github.com/nadeo360/friedafetch-mail) | Posteingangsregeln, Push, Tagesüberblick |
 | Auswertungen | alle oben       | Postfach-Statistik, freie Zeitfenster, Geburtstage, doppelte Kontakte | Newsletter abbestellen, Anhänge (Belege) ablegen |
@@ -314,6 +314,7 @@ Kontakt- und Notiz-Werkzeuge erscheinen nur, wo der Anbieter sie hat.
 | `mail_search`     | Mails filtern (Absender, Betreff, Volltext, Zeitraum, ungelesen, markiert)   |
 | `mail_get`        | Mail lesen (Text, optional HTML, Anhangsliste)                               |
 | `mail_send`       | Mail senden oder beantworten (Zitat, In-Reply-To, Kopie im Ordner „Gesendet“ des Kontos)  |
+| `mail_create_draft` | neue Mail oder Antwort als Entwurf im Ordner „Entwürfe“ ablegen; nichts wird gesendet, das Senden übernimmt das Mailprogramm (geht auch, wenn Senden abgeschaltet ist) |
 | `mail_mark`       | gelesen/ungelesen, markiert/unmarkiert – eine oder viele UIDs (`uids`) auf einmal |
 | `mail_move`       | In anderen Ordner verschieben – eine oder viele UIDs mit einem IMAP-Befehl   |
 | `mail_delete`     | In den Papierkorb (bzw. endgültig, wenn schon im Papierkorb) – eine oder viele UIDs |

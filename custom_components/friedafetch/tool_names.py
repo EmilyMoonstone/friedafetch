@@ -13,6 +13,7 @@ LEGACY_NAMES: dict[str, str] = {
     "mail_search": "icloud_search_mail",
     "mail_get": "icloud_get_mail",
     "mail_send": "icloud_send_mail",
+    "mail_create_draft": "icloud_create_draft",
     "mail_mark": "icloud_mark_mail",
     "mail_move": "icloud_move_mail",
     "mail_delete": "icloud_delete_mail",
