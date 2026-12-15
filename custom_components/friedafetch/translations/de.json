@@ -54,11 +54,33 @@
           "carddav_url": "Leer lassen, wenn der Anbieter keine Kontakte anbietet. Nur https://."
         }
       },
+      "microsoft": {
+        "title": "Microsoft 365 / Outlook verbinden",
+        "description": "Microsoft nimmt für Mailprogramme keine Passwörter mehr an: Du meldest dich mit einem Code bei Microsoft an, Frieda sieht dein Passwort nie. Dafür muss einmalig eine App in Microsoft Entra registriert werden ({help_url}); die Schritte stehen in der README unter „Outlook, Hotmail, Microsoft 365“.\n\nDas Senden ist so eingestellt, dass nichts ohne deine Freigabe das Postfach verlässt (Konfigurieren → Freigaben).",
+        "data": {
+          "apple_id": "E-Mail-Adresse",
+          "tenant": "Mandanten-ID oder Domain",
+          "client_id": "Anwendungs-ID (Client)"
+        },
+        "data_description": {
+          "apple_id": "Die Adresse des Postfachs; melde dich bei Microsoft mit demselben Konto an.",
+          "tenant": "„Verzeichnis-ID (Mandant)“ auf der Übersichtsseite der App. Leer: die Domain der E-Mail-Adresse.",
+          "client_id": "Auf der Übersichtsseite der App, Format xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx. Ein Clientgeheimnis ist nicht nötig."
+        }
+      },
       "reauth_confirm": {
         "title": "Passwort erneut eingeben",
         "description": "{provider} hat das gespeicherte Passwort für {apple_id} abgelehnt. Frieda versucht es nicht weiter, damit der Anbieter das Konto nicht sperrt. Bitte das Passwort neu eingeben.",
         "data": {
           "app_password": "Passwort für Frieda"
+        }
+      },
+      "microsoft_reauth": {
+        "title": "Erneut bei Microsoft anmelden",
+        "description": "Microsoft nimmt die gespeicherte Anmeldung für {apple_id} nicht mehr an (zum Beispiel nach einem Passwortwechsel oder weil sie widerrufen wurde). Frieda versucht es nicht weiter. Mit „Weiter“ bekommst du einen neuen Code; melde dich mit demselben Konto an.",
+        "data": {
+          "tenant": "Mandanten-ID oder Domain",
+          "client_id": "Anwendungs-ID (Client)"
         }
       }
     },
@@ -68,12 +90,25 @@
       "dav_failed": "Die Kalender- oder Kontakte-Adresse antwortet nicht als CalDAV/CardDAV-Server. Adresse prüfen oder leer lassen.",
       "invalid_host": "Bitte nur den Servernamen angeben, ohne https:// oder Port.",
       "https_only": "Nur verschlüsselte Adressen (https://) sind erlaubt.",
+      "ms_invalid_tenant": "Der Mandant ist entweder die Verzeichnis-ID oder eine Domain wie example.org.",
+      "ms_invalid_client_id": "Die Anwendungs-ID hat das Format xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.",
+      "ms_app_not_found": "Microsoft kennt diesen Mandanten oder diese App nicht. Beide IDs auf der Übersichtsseite der App in Entra prüfen.",
+      "ms_public_client": "Die App erlaubt die Anmeldung mit Code nicht. In Entra unter Authentifizierung „Öffentliche Clientflows zulassen“ auf Ja stellen.",
+      "ms_consent": "Der App fehlt eine Berechtigung. In Entra unter API-Berechtigungen IMAP.AccessAsUser.All, SMTP.Send und offline_access hinzufügen und die Administratorzustimmung erteilen.",
+      "ms_blocked": "Eine Richtlinie für bedingten Zugriff der Organisation sperrt die Anmeldung mit Code. Ein Admin kann dieses Konto in Entra davon ausnehmen.",
+      "ms_expired": "Der Code ist abgelaufen. Das Formular noch einmal absenden, dann kommt ein neuer.",
+      "ms_declined": "Die Anmeldung wurde abgelehnt.",
+      "ms_mailbox": "Die Anmeldung hat geklappt, aber das Postfach lässt den Zugriff nicht zu. Hast du dich mit dem Konto dieser Adresse angemeldet, und ist IMAP für das Postfach eingeschaltet?",
+      "ms_refused": "Microsoft hat die Anmeldung abgelehnt: {detail}",
       "unknown": "Unerwarteter Fehler, siehe Home-Assistant-Protokoll."
     },
     "abort": {
       "already_configured": "Dieses Konto ist bereits eingerichtet.",
       "reauth_successful": "Die erneute Authentifizierung war erfolgreich.",
       "reauth_failed": "Die erneute Authentifizierung konnte nicht gestartet werden."
+    },
+    "progress": {
+      "microsoft_device": "Öffne [{url}]({url}) und gib diesen Code ein:\n\n## {code}\n\nMelde dich mit dem Konto des Postfachs an und stimme zu. Danach geht es hier von selbst weiter; der Code gilt etwa 15 Minuten."
     }
   },
   "options": {
@@ -190,6 +225,7 @@
         "webde": "WEB.DE",
         "posteo": "Posteo",
         "mailbox_org": "mailbox.org",
+        "microsoft": "Microsoft 365 / Outlook (Geschäfts-, Schul- oder Vereinskonto)",
         "other": "Anderer Anbieter (Server selbst eintragen)"
       }
     },

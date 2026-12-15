@@ -51,6 +51,7 @@ account can use.
 | GMX, WEB.DE | ✓ | – | – | – | switch on IMAP in the settings; with two-factor protection an app password |
 | Posteo | ✓ | ✓ | ✓ | – | account password |
 | mailbox.org | ✓ | ✓ | ✓ | – | app password |
+| Microsoft 365 / Outlook (work or school account) | ✓ | – | – | – | none: sign-in at Microsoft with a code ([steps](#outlook-hotmail-microsoft-365)) |
 | Other provider | ✓ | optional | optional | – | whatever the provider uses for mail programs |
 
 - **Other provider:** you enter the IMAP and SMTP servers yourself, optionally a CalDAV and a CardDAV address. Frieda
@@ -61,11 +62,44 @@ account can use.
   has labels instead of folders: archiving moves a mail to "All Mail" (the "Inbox" label goes away), deleting moves
   it to the trash. "All Mail", "Starred" and "Important" are views that show mails of other labels again; Frieda asks
   them last when it searches.
-- **Outlook, Hotmail, Microsoft 365:** Microsoft no longer allows signing in to IMAP with a password; it needs OAuth.
-  That is not built in yet.
+- **Outlook, Hotmail, Microsoft 365:** Microsoft no longer allows signing in to IMAP with a password. You sign in at
+  Microsoft instead, see [below](#outlook-hotmail-microsoft-365). Mail only, no calendars or contacts yet.
 - **A refused password is not tried again:** many providers lock an account after a few failed logins. When the
   server refuses the password, no connection of the account logs in any more (not even Frieda Postfach's push), and
   Home Assistant asks for the password again.
+
+### Outlook, Hotmail, Microsoft 365
+
+Frieda signs in to Microsoft 365 with OAuth: you enter a code at microsoft.com/devicelogin and agree, and Frieda never
+sees your password. Microsoft requires a registered app for this. Register one of your own once; it needs no secret.
+
+**1. Register the app** at [entra.microsoft.com](https://entra.microsoft.com) (needs admin rights, or a permission to
+register apps):
+
+1. **Entra ID → App registrations → New registration.** Name it e.g. "Frieda", choose **Accounts in this
+   organizational directory only**, leave the redirect URI empty, **Register**.
+2. Note the **Application (client) ID** and the **Directory (tenant) ID** from the overview page.
+3. **Authentication → Settings → Allow public client flows: Yes**, then save. Without it the sign-in with a code fails.
+4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions:** `IMAP.AccessAsUser.All`,
+   `SMTP.Send` and `offline_access`.
+5. **Grant admin consent** for the organization. These are delegated permissions: the app reaches only the mailbox of
+   the person who signs in.
+
+**2. Allow IMAP and sending for the mailbox** at [admin.microsoft.com](https://admin.microsoft.com): **Users → Active
+users →** the person **→ Mail → Manage email apps**, tick **IMAP** and **Authenticated SMTP**. Many organizations have
+the latter switched off; reading then works and sending fails with a message that says so. Changes can take a while.
+
+**3. Add the account:** Settings → Devices & services → Add integration → Frieda → **Microsoft 365 / Outlook**. Enter
+the address and both IDs, open the link, enter the code and sign in with the account of that mailbox.
+
+- **Sending needs your approval** from the start for these accounts (Configure → Approvals), for mail an assistant
+  wants to send. Drafts go to the drafts folder without one.
+- **If the sign-in with a code is blocked** (a Conditional Access policy such as Microsoft's "Block device code flow"),
+  an admin has to exclude this account from the policy.
+- **What is stored:** the refresh token, in Home Assistant's config entry like the passwords of other accounts.
+  Microsoft renews it regularly. When Microsoft refuses it (password changed, sign-in revoked), Frieda stops and Home
+  Assistant asks you to sign in again. To revoke it yourself: Entra → Users → the person → **Revoke sessions**.
+- **Personal accounts** (outlook.com, hotmail.com) are not supported: they use a different server for sending.
 
 ### Important note on Notes
 
@@ -79,7 +113,8 @@ say so. The other areas use official, stable protocols (CalDAV, CardDAV, IMAP, S
 - Home Assistant **2026.10** or newer (the integration uses the current `llm.Tool` API with `probatio` schemas; older
   2025 releases work through the built-in `voluptuous` fallback but are untested).
 - A mailbox at a provider with IMAP and SMTP and a password for Frieda (see [Providers](#providers)). Where the
-  provider has app passwords, use one instead of your account password: you can revoke it on its own.
+  provider has app passwords, use one instead of your account password: you can revoke it on its own. Microsoft 365
+  needs an app registration instead of a password (see [above](#outlook-hotmail-microsoft-365)).
 - **iCloud:** an Apple ID with **two-factor authentication** and an **app-specific password**
   (account.apple.com → Sign-In and Security → App-Specific Passwords); **iCloud Mail** must be enabled for e-mail and
   notes.

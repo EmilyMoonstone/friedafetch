@@ -22,11 +22,15 @@ from .const import (
     CONF_SEND_ALLOWLIST,
 )
 from .llm_api import build_tools
+from .microsoft import CONF_CLIENT_ID, CONF_REFRESH_TOKEN, CONF_TENANT
 from .providers import CONF_CALDAV_URL, CONF_CARDDAV_URL, CONF_IMAP_HOST, CONF_SMTP_HOST
 
 # diagnostics get pasted into public issues: nothing that names the account, its people, folders or calendars
 TO_REDACT = {
     CONF_APP_PASSWORD,
+    CONF_REFRESH_TOKEN,
+    CONF_TENANT,
+    CONF_CLIENT_ID,
     CONF_APPLE_ID,
     CONF_FROM_ADDRESS,
     CONF_ACCOUNT_LABEL,

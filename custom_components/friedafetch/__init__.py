@@ -72,6 +72,7 @@ from .llm_api import ICloudClients, ICloudLLMAPI
 from .mail import ICloudMail, MailAuthError, MailError
 from .mcp_http import STREAMABLE_API
 from .mcp_http import async_register as async_register_mcp_http
+from .microsoft import CONF_CLIENT_ID, CONF_REFRESH_TOKEN, CONF_TENANT, MicrosoftAuth
 from .notes import ICloudNotes
 from .providers import (
     CONF_PROVIDER,
@@ -130,17 +131,37 @@ def _attachment_base(hass: HomeAssistant, configured: str | None) -> Path | None
     return base
 
 
+def _microsoft_auth(hass: HomeAssistant, entry: ConfigEntry) -> MicrosoftAuth:
+    """The sign-in of a Microsoft account; a new refresh token goes into the config entry at once."""
+
+    @callback
+    def keep(old: str, new: str) -> None:
+        current = hass.config_entries.async_get_entry(entry.entry_id)
+        # not over the token of a new sign-in that came in between
+        if current is not None and current.data.get(CONF_REFRESH_TOKEN) == old:
+            hass.config_entries.async_update_entry(current, data={**current.data, CONF_REFRESH_TOKEN: new})
+
+    return MicrosoftAuth(
+        async_get_clientsession(hass),
+        entry.data[CONF_TENANT],
+        entry.data[CONF_CLIENT_ID],
+        entry.data[CONF_REFRESH_TOKEN],
+        on_new_refresh_token=keep,
+    )
+
+
 def build_clients(hass: HomeAssistant, entry: ConfigEntry) -> ICloudClients:
     """Create the clients of an account (iCloud or another provider) for a config entry."""
     login: str = entry.data[CONF_APPLE_ID]  # the login of every provider (historic key)
-    password: str = entry.data[CONF_APP_PASSWORD]
     provider = provider_of(entry.data)
+    password: str = "" if provider.oauth else entry.data[CONF_APP_PASSWORD]
     session = async_get_clientsession(hass)
     dav = DavClient(session, login, password, timeout=REQUEST_TIMEOUT)
     tz = dt_util.get_default_time_zone()
 
     # facts all connections of the account share: the mailbox list, and whether the server refused the password
     shared: dict[str, Any] = {}
+    oauth = _microsoft_auth(hass, entry) if provider.oauth else None
 
     def new_mail() -> ICloudMail:
         """A further, independent IMAP/SMTP client for the same account (e.g. for background automation)."""
@@ -157,6 +178,8 @@ def build_clients(hass: HomeAssistant, entry: ConfigEntry) -> ICloudClients:
             ssl_context=client_context(),
             shared=shared,
             provider=provider.id,
+            oauth=oauth,
+            smtp_keeps_copy=provider.smtp_keeps_copy,
         )
 
     mail = new_mail()
@@ -184,18 +207,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ICloudConfigEntry) -> bo
     clients = build_clients(hass, entry)
 
     name = clients.provider_name
+    refused = f"{name} refused the sign-in" if provider_of(entry.data).oauth else f"{name} rejected the password"
     if "calendar" in clients.features:
         try:
             await clients.caldav.async_discover()
         except DavAuthError as err:
-            raise ConfigEntryAuthFailed(f"{name} rejected the password") from err
+            raise ConfigEntryAuthFailed(refused) from err
         except DavError as err:
             raise ConfigEntryNotReady(f"Cannot reach {name}: {err}") from err
     else:
         try:
             await clients.mail.async_test_login()
         except MailAuthError as err:
-            raise ConfigEntryAuthFailed(f"{name} rejected the password") from err
+            raise ConfigEntryAuthFailed(refused) from err
         except MailError as err:
             raise ConfigEntryNotReady(f"Cannot reach the mail server of {name}: {err}") from err
 
@@ -288,6 +312,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ICloudConfigEntry) -> bo
                     raise ConfigEntryError(f"LLM API '{api_id}' already registered") from err
         entry.async_on_unload(unregister)
     entry.async_on_unload(clients.mail.async_close)
+    clients.loaded_with = _reload_relevant(entry)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     # Sidebar panel + websocket API for managing the rules
@@ -348,8 +373,16 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def _reload_relevant(entry: ConfigEntry) -> tuple[Any, ...]:
+    """What an account was set up with. The refresh token is left out: Microsoft renews it about every hour."""
+    data = {k: v for k, v in entry.data.items() if k != CONF_REFRESH_TOKEN}
+    return entry.title, entry.unique_id, data, dict(entry.options)
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ICloudConfigEntry) -> None:
     """Reload the entry when options change."""
+    if provider_of(entry.data).oauth and entry.runtime_data.loaded_with == _reload_relevant(entry):
+        return  # only a new refresh token, which the running clients have already
     hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

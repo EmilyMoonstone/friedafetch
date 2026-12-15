@@ -45,6 +45,7 @@ from .dav import DavAuthError, DavConflictError, DavError, DavNotFoundError
 from .guard import Guard, PolicyError
 from .mail import ICloudMail, MailAuthError, MailboxNotFound, MailError, MessageNotFound
 from .notes import ICloudNotes
+from .providers import MICROSOFT
 from .tool_names import current_name, served_name
 from .unsubscribe import UnsubscribeError
 from .util import clamp, parse_datetime
@@ -93,6 +94,7 @@ class ICloudClients:
         # and ``rule_matcher(mailbox)``); they are rebuilt on every reload of the account.
         self.extensions: dict[str, Any] = {}
         self.entry_id: str | None = None
+        self.loaded_with: Any = None  # the entry's data and options at setup (decides whether an update reloads)
         self.usage: Any | None = None  # usage.UsageStats, set up by the integration
         # factory for further connections of the same account (extensions use it for background work)
         self.mail_factory: Callable[[], ICloudMail] | None = None
@@ -332,9 +334,14 @@ class ICloudTool(llm.Tool):
             return _result({"error": str(err), "code": "not_found"}, error=True)
         except (DavAuthError, MailAuthError) as err:
             _LOGGER.warning("%s authentication failed: %s", self.clients.provider_name, err)
+            again = (
+                "refused the sign-in. Sign in again"
+                if self.clients.provider == MICROSOFT
+                else "refused the password. Enter it again"
+            )
             return _result(
                 {
-                    "error": f"{self.clients.provider_name} refused the password. Enter it again in the integration settings.",
+                    "error": f"{self.clients.provider_name} {again} in the integration settings.",
                     "code": "auth",
                 },
                 error=True,

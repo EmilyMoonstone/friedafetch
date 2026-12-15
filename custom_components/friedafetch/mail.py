@@ -20,6 +20,8 @@ from typing import Any
 import aioimaplib
 import aiosmtplib
 
+from .microsoft import MicrosoftAuth, MicrosoftError, SignInRefused
+from .providers import MICROSOFT
 from .util import UNTRUSTED_NOTICE, detect_injection, html_to_text, sanitize_text, text_to_html
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +47,26 @@ HEADER_FIELDS = (
     "FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE "
     "LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID PRECEDENCE"
 )
+
+
+# an IMAP login refused for now, not because of the sign-in (Exchange Online under load, mailbox being moved)
+_TEMPORARY_RE = re.compile(r"unavailable|throttl|try again|not connected", re.IGNORECASE)
+
+# names of the special folders when the server does not mark them (SPECIAL-USE); the first hit wins
+_FOLDER_NAMES: dict[str, tuple[str, ...]] = {
+    "sent": ("Sent Messages", "Sent"),
+    "trash": ("Deleted Messages", "Trash"),
+    "drafts": ("Drafts",),
+    "junk": ("Junk", "Spam"),
+}
+# Exchange names them in the language the mailbox was first opened in, and never marks the archive
+_MICROSOFT_FOLDER_NAMES: dict[str, tuple[str, ...]] = {
+    "sent": ("Sent Items", "Gesendete Elemente", "Sent"),
+    "trash": ("Deleted Items", "Gelöschte Elemente", "Trash"),
+    "drafts": ("Drafts", "Entwürfe"),
+    "junk": ("Junk Email", "Junk E-Mail", "Junk-E-Mail", "Junk"),
+    "archive": ("Archive", "Archiv"),
+}
 
 
 class MailError(Exception):
@@ -420,6 +442,24 @@ def extract_body(msg: Message, prefer_html: bool = False) -> tuple[str, str, lis
     return "", "text/plain", attachments
 
 
+class _XOAuth2Command(aioimaplib.Command):
+    """AUTHENTICATE XOAUTH2: a refusal may come as a challenge, which an empty line must answer (else both wait)."""
+
+    def __init__(self, tag: str, initial_response: str, answer: Any, **kwargs: Any) -> None:
+        super().__init__("AUTHENTICATE", tag, "XOAUTH2", initial_response, **kwargs)
+        self._answer = answer
+
+    def append_to_resp(self, line: bytes, result: str = "Pending") -> None:
+        super().append_to_resp(line, result)
+        if result == "Pending" and bytes(line).startswith(b"+"):
+            self._answer(b"\r\n")
+
+
+def xoauth2_string(user: str, token: str) -> str:
+    """The SASL XOAUTH2 initial response (base64)."""
+    return base64.b64encode(f"user={user}\x01auth=Bearer {token}\x01\x01".encode()).decode("ascii")
+
+
 VIRTUAL_SPECIAL_USES = frozenset({"all", "flagged", "important"})
 
 
@@ -441,9 +481,14 @@ class ICloudMail:
         ssl_context: ssl.SSLContext | None = None,
         shared: dict[str, Any] | None = None,
         provider: str = "icloud",
+        oauth: MicrosoftAuth | None = None,
+        smtp_keeps_copy: bool = False,
     ) -> None:
         self._username = username
         self._password = password
+        self._oauth = oauth  # sign-in with access tokens instead of the password
+        self._login_until = 0.0  # the server drops the connection when its access token ends (time.time())
+        self._smtp_keeps_copy = smtp_keeps_copy  # the server files sent mail itself: no second copy
         self.from_address = from_address
         self._imap_host = imap_host
         self._imap_port = imap_port
@@ -478,16 +523,36 @@ class ICloudMail:
 
     async def _connect(self) -> aioimaplib.IMAP4_SSL:
         if self.auth_failed:
+            if self._oauth is not None:
+                raise MailAuthError("Microsoft refused the sign-in; sign in again in the integration settings")
             raise MailAuthError("The mail server refused the password; enter it again in the integration settings")
+        token = await self._access_token() if self._oauth is not None else None
         client = aioimaplib.IMAP4_SSL(
             host=self._imap_host, port=self._imap_port, timeout=self._timeout, ssl_context=self._ssl_context
         )
         try:
             await client.wait_hello_from_server()
-            response = await client.login(self._username, self._password)
+            if token is None:
+                response = await client.login(self._username, self._password)
+            else:
+                response = await self._login_xoauth2(client, token)
         except _CONNECTION_ERRORS as err:
+            self._hang_up(client)
             raise MailError(f"IMAP connection failed: {_reason(err)}") from err
+        except MailError:  # no access token to be had
+            self._hang_up(client)
+            raise
         if response.result != "OK":
+            self._hang_up(client)
+            if self._oauth is not None:
+                text = " ".join(bytes(x).decode(errors="replace") for x in response.lines if not x.startswith(b"+"))
+                if _TEMPORARY_RE.search(text):
+                    raise MailError(f"The mail server of Microsoft refused the connection for now: {text}")
+                self.mark_login_refused()
+                raise MailAuthError(
+                    "IMAP login failed - the address must belong to the Microsoft account that signed in, and IMAP "
+                    "must be switched on for the mailbox"
+                )
             self.mark_login_refused()
             raise MailAuthError("IMAP login failed - check the login and the password for Frieda")
         await self._learn_capabilities(client)
@@ -502,6 +567,47 @@ class ICloudMail:
         self._selected = None
         self._last_used = time.monotonic()
         return client
+
+    @staticmethod
+    def _hang_up(client: aioimaplib.IMAP4_SSL) -> None:
+        """Close a connection that never got logged in (a refused one would stay open until the server cuts it)."""
+        transport = getattr(client.protocol, "transport", None)
+        if transport is not None:
+            transport.close()
+
+    async def _access_token(self, rejected: str | None = None) -> str:
+        """A valid access token; when Microsoft wants a new sign-in, no connection of the account tries any more."""
+        if self._oauth is None:
+            raise MailError("The account does not sign in with tokens")
+        try:
+            token = await self._oauth.async_access_token(rejected=rejected)
+        except SignInRefused as err:
+            self.mark_login_refused()
+            raise MailAuthError(f"Microsoft refused the sign-in: {err}") from err
+        except MicrosoftError as err:
+            raise MailError(str(err)) from err
+        self._login_until = self._oauth.expires_at
+        return token
+
+    async def _login_xoauth2(self, client: aioimaplib.IMAP4_SSL, token: str) -> aioimaplib.Response:
+        """Log in with an access token; one that is refused before its time (e.g. revoked) is renewed once."""
+        response = await self._authenticate(client, token)
+        if response.result == "OK":
+            return response
+        return await self._authenticate(client, await self._access_token(rejected=token))
+
+    async def _authenticate(self, client: aioimaplib.IMAP4_SSL, token: str) -> aioimaplib.Response:
+        # not aioimaplib's own xoauth2(): that writes the token into the debug log and waits for its timeout when
+        # the server refuses with a challenge
+        protocol: Any = client.protocol
+        initial = xoauth2_string(self._username, token)
+        command = _XOAuth2Command(protocol.new_tag(), initial, protocol.transport.write, loop=protocol.loop)
+        async with protocol.state_condition:
+            response = await asyncio.wait_for(protocol.execute(command, scrub=initial), self._timeout)
+            if response.result == "OK":
+                protocol.state = aioimaplib.AUTH
+            protocol.state_condition.notify_all()
+        return response
 
     async def _learn_capabilities(self, client: aioimaplib.IMAP4_SSL) -> None:
         """What the server offers once logged in (servers often name more than before the login)."""
@@ -535,6 +641,8 @@ class ICloudMail:
             if protocol is None or protocol.transport is None or protocol.transport.is_closing():
                 # broken off (network, server): aioimaplib keeps its state, a command would wait for its timeout
                 state = "LOGOUT"
+            if self._oauth is not None and time.time() > self._login_until - 60:
+                state = "LOGOUT"  # the access token of this connection ends: the server would refuse every command
             if state in ("AUTH", "SELECTED") and now - self._last_used < _IDLE_RECONNECT_AFTER:
                 return self._client
             if state in ("AUTH", "SELECTED") and now - self._last_used < _KEEP_UNTIL:
@@ -692,13 +800,8 @@ class ICloudMail:
             return boxes
 
         boxes = await self._run(op)
-        # iCloud fallbacks when SPECIAL-USE flags are missing
-        fallbacks = {
-            "sent": ("Sent Messages", "Sent"),
-            "trash": ("Deleted Messages", "Trash"),
-            "drafts": ("Drafts",),
-            "junk": ("Junk", "Spam"),
-        }
+        # when SPECIAL-USE flags are missing
+        fallbacks = _MICROSOFT_FOLDER_NAMES if self.provider == MICROSOFT else _FOLDER_NAMES
         for special, names in fallbacks.items():
             if any(b["special_use"] == special for b in boxes):
                 continue
@@ -1304,6 +1407,14 @@ class ICloudMail:
 
     async def _deliver(self, msg: EmailMessage, recipients: list[str]) -> str | None:
         """Send over SMTP and keep a copy in the sent folder (if the account has one); returns that folder."""
+        login: dict[str, Any] = {"password": self._password}
+        if self._oauth is not None:
+            token = await self._access_token()
+
+            async def access_token() -> str:
+                return token
+
+            login = {"oauth_token_generator": access_token}
         try:
             await aiosmtplib.send(
                 msg,
@@ -1312,18 +1423,24 @@ class ICloudMail:
                 use_tls=self._smtp_ssl,
                 start_tls=not self._smtp_ssl,
                 username=self._username,
-                password=self._password,
+                **login,
                 recipients=recipients,
                 timeout=self._timeout,
                 tls_context=self._ssl_context,
             )
         except aiosmtplib.SMTPAuthenticationError as err:
+            if self._oauth is not None:
+                # usually SMTP is switched off for the mailbox while reading works: that must not stop the account
+                raise MailError(
+                    "Microsoft refused sending; nothing was sent. Is 'Authenticated SMTP' switched on for this "
+                    f"mailbox in the Microsoft 365 admin center? ({err})"
+                ) from err
             self.mark_login_refused()
             raise MailAuthError(f"SMTP authentication failed: {err}") from err
         except (aiosmtplib.SMTPException, OSError, TimeoutError) as err:
             raise MailError(f"Sending failed: {err}") from err
         sent_box = await self.async_special_mailbox("sent")
-        if sent_box:
+        if sent_box and not self._smtp_keeps_copy:
             try:
                 await self.async_append(sent_box, msg.as_bytes())
             except MailError as err:

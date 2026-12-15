@@ -53,6 +53,7 @@ die das Konto auch kann.
 | GMX, WEB.DE | ✓ | – | – | – | IMAP in den Einstellungen einschalten; mit Zwei-Faktor-Schutz ein App-Passwort |
 | Posteo | ✓ | ✓ | ✓ | – | Kontopasswort |
 | mailbox.org | ✓ | ✓ | ✓ | – | App-Passwort |
+| Microsoft 365 / Outlook (Geschäfts-, Schul- oder Vereinskonto) | ✓ | – | – | – | keins: Anmeldung bei Microsoft mit einem Code ([Anleitung](#outlook-hotmail-microsoft-365)) |
 | Anderer Anbieter | ✓ | optional | optional | – | was der Anbieter für Mailprogramme vorsieht |
 
 - **Anderer Anbieter:** Du trägst IMAP- und SMTP-Server selbst ein, optional eine CalDAV- und CardDAV-Adresse. Frieda
@@ -63,11 +64,50 @@ die das Konto auch kann.
   Gmail kennt Labels statt Ordnern: Archivieren legt eine Mail nach „Alle Nachrichten“ (das Label „Posteingang“
   fällt weg), Löschen legt sie in den Papierkorb. „Alle Nachrichten“, „Markiert“ und „Wichtig“ sind Ansichten, die
   Mails anderer Labels noch einmal zeigen; Frieda fragt sie beim Suchen zuletzt.
-- **Outlook, Hotmail, Microsoft 365:** Microsoft erlaubt die Anmeldung per Passwort über IMAP nicht mehr, es braucht
-  OAuth. Das ist noch nicht eingebaut.
+- **Outlook, Hotmail, Microsoft 365:** Microsoft erlaubt die Anmeldung per Passwort über IMAP nicht mehr. Stattdessen
+  meldest du dich bei Microsoft an, siehe [unten](#outlook-hotmail-microsoft-365). Nur Mail, noch keine Kalender und
+  Kontakte.
 - **Wer das Passwort ablehnt, wird nicht weiter gefragt:** Viele Anbieter sperren ein Konto nach einigen
   Fehlversuchen. Lehnt der Server das Passwort ab, meldet sich keine Verbindung des Kontos mehr an (auch nicht der
   Push von Frieda Postfach), und Home Assistant fragt das Passwort neu ab.
+
+### Outlook, Hotmail, Microsoft 365
+
+Bei Microsoft 365 meldet sich Frieda per OAuth an: Du gibst auf microsoft.com/devicelogin einen Code ein und stimmst
+zu, dein Passwort sieht Frieda nie. Microsoft verlangt dafür eine registrierte App. Du registrierst einmalig eine
+eigene; ein Geheimnis braucht sie nicht.
+
+**1. App registrieren** auf [entra.microsoft.com](https://entra.microsoft.com) (braucht Adminrechte oder die
+Erlaubnis, Apps zu registrieren):
+
+1. **Entra ID → App-Registrierungen → Neue Registrierung.** Name z. B. „Frieda“, **Nur Konten in diesem
+   Organisationsverzeichnis** wählen, Umleitungs-URI leer lassen, **Registrieren**.
+2. Auf der Übersichtsseite die **Anwendungs-ID (Client)** und die **Verzeichnis-ID (Mandant)** notieren.
+3. **Authentifizierung → Einstellungen → Öffentliche Clientflows zulassen: Ja**, dann speichern. Ohne das schlägt die
+   Anmeldung mit Code fehl.
+4. **API-Berechtigungen → Berechtigung hinzufügen → Microsoft Graph → Delegierte Berechtigungen:**
+   `IMAP.AccessAsUser.All`, `SMTP.Send` und `offline_access`.
+5. **Administratorzustimmung erteilen.** Es sind delegierte Berechtigungen: Die App kommt nur an das Postfach der
+   Person, die sich anmeldet.
+
+**2. IMAP und Senden für das Postfach erlauben** auf [admin.microsoft.com](https://admin.microsoft.com): **Benutzer →
+Aktive Benutzer →** die Person **→ E-Mail → E-Mail-Apps verwalten**, Haken bei **IMAP** und **Authentifiziertes SMTP**.
+Letzteres ist in vielen Organisationen aus; dann klappt das Lesen, und das Senden scheitert mit einer Meldung, die das
+sagt. Bis Änderungen greifen, kann es etwas dauern.
+
+**3. Konto hinzufügen:** Einstellungen → Geräte & Dienste → Integration hinzufügen → Frieda → **Microsoft 365 /
+Outlook**. Adresse und beide IDs eintragen, den Link öffnen, den Code eingeben und mit dem Konto dieses Postfachs
+anmelden.
+
+- **Senden braucht deine Freigabe**, bei diesen Konten von Anfang an (Konfigurieren → Freigaben), wenn ein Assistent
+  eine Mail senden will. Entwürfe landen ohne Freigabe im Entwurfsordner.
+- **Ist die Anmeldung mit Code gesperrt** (Richtlinie für bedingten Zugriff, etwa Microsofts „Block device code flow“),
+  muss ein Admin dieses Konto von der Richtlinie ausnehmen.
+- **Gespeichert wird** das Aktualisierungstoken, im Konfigurationseintrag von Home Assistant wie die Passwörter anderer
+  Konten. Microsoft erneuert es regelmäßig. Lehnt Microsoft es ab (Passwort geändert, Anmeldung widerrufen), hört
+  Frieda auf, und Home Assistant bittet dich, dich neu anzumelden. Selbst widerrufen: Entra → Benutzer → die Person →
+  **Sitzungen widerrufen**.
+- **Private Konten** (outlook.com, hotmail.com) werden nicht unterstützt: Sie senden über einen anderen Server.
 
 ### Wichtiger Hinweis zu Notizen
 
@@ -83,6 +123,7 @@ stabile Protokolle (CalDAV, CardDAV, IMAP, SMTP).
   ältere Versionen ab 2025 funktionieren über den eingebauten `voluptuous`-Fallback, sind aber ungetestet).
 - Ein Postfach bei einem Anbieter mit IMAP und SMTP und ein Passwort für Frieda (siehe [Anbieter](#anbieter)).
   Wo der Anbieter App-Passwörter kennt, nimm eines statt deines Kontopassworts: Es lässt sich einzeln widerrufen.
+  Microsoft 365 braucht statt eines Passworts eine App-Registrierung (siehe [oben](#outlook-hotmail-microsoft-365)).
 - **iCloud:** Apple-ID mit **Zwei-Faktor-Authentifizierung** und ein **anwendungsspezifisches Passwort**
   (account.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter); für E-Mail und Notizen muss
   **iCloud Mail** aktiviert sein.

@@ -2,7 +2,8 @@
 
 An account stores its provider under ``provider`` in the entry data; entries made before Frieda knew other providers
 have none and are iCloud. The login is kept under ``apple_id`` and the password under ``app_password`` for every
-provider (the historic keys: extensions such as Frieda Postfach read them, and a downgrade keeps working).
+provider (the historic keys: extensions such as Frieda Postfach read them, and a downgrade keeps working). Microsoft
+accounts have no password: their entry holds the tenant, the app and the refresh token instead (microsoft.py).
 
 Security: IMAP always uses TLS from the first byte (port 993 style), SMTP either TLS from the first byte or STARTTLS
 that must succeed; certificates are always checked. There is no plain-text mode and no switch to skip the check,
@@ -30,6 +31,7 @@ SMTP_SSL = "ssl"
 SMTP_STARTTLS = "starttls"
 
 ICLOUD = "icloud"
+MICROSOFT = "microsoft"
 OTHER = "other"
 
 
@@ -49,6 +51,8 @@ class Provider:
     notes: bool = False  # the IMAP mailbox "Notes" (only iCloud)
     app_password: bool = True  # the provider has passwords for single apps (else: the account's own password)
     help_url: str = ""  # where the user gets the password for Frieda
+    oauth: bool = False  # sign-in at the provider instead of a password (microsoft.py)
+    smtp_keeps_copy: bool = False  # the SMTP server puts sent mail into the sent folder itself
 
 
 PROVIDERS: dict[str, Provider] = {
@@ -126,6 +130,19 @@ PROVIDERS: dict[str, Provider] = {
             caldav_url="https://dav.mailbox.org/",
             carddav_url="https://dav.mailbox.org/",
             help_url="https://kb.mailbox.org",
+        ),
+        Provider(
+            MICROSOFT,
+            "Microsoft 365 / Outlook",
+            "outlook.office365.com",
+            993,
+            "smtp.office365.com",
+            587,
+            SMTP_STARTTLS,
+            app_password=False,
+            help_url="https://entra.microsoft.com",
+            oauth=True,
+            smtp_keeps_copy=True,
         ),
         Provider(OTHER, "", app_password=False),
     )

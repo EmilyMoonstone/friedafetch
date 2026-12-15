@@ -54,11 +54,33 @@
           "carddav_url": "Leave empty if the provider has no contacts. https:// only."
         }
       },
+      "microsoft": {
+        "title": "Connect Microsoft 365 / Outlook",
+        "description": "Microsoft takes no passwords for mail programs any more: you sign in at Microsoft with a code, and Frieda never sees your password. For this, an app must be registered once in Microsoft Entra ({help_url}); the README describes the steps under \"Outlook, Hotmail, Microsoft 365\".\n\nSending is set so that nothing leaves the mailbox without your approval (Configure → Approvals).",
+        "data": {
+          "apple_id": "E-mail address",
+          "tenant": "Tenant ID or domain",
+          "client_id": "Application (client) ID"
+        },
+        "data_description": {
+          "apple_id": "The address of the mailbox; sign in at Microsoft with the same account.",
+          "tenant": "\"Directory (tenant) ID\" on the app's overview page. Empty: the domain of the e-mail address.",
+          "client_id": "On the app's overview page, format xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx. A client secret is not needed."
+        }
+      },
       "reauth_confirm": {
         "title": "Enter the password again",
         "description": "{provider} rejected the stored password for {apple_id}. Frieda stops trying so the provider does not lock the account. Please enter the password again.",
         "data": {
           "app_password": "Password for Frieda"
+        }
+      },
+      "microsoft_reauth": {
+        "title": "Sign in at Microsoft again",
+        "description": "Microsoft no longer accepts the stored sign-in for {apple_id} (for example after a password change, or because it was revoked). Frieda has stopped trying. Continue to get a new code, and sign in with the same account.",
+        "data": {
+          "tenant": "Tenant ID or domain",
+          "client_id": "Application (client) ID"
         }
       }
     },
@@ -68,12 +90,25 @@
       "dav_failed": "The calendar or contacts address does not answer as a CalDAV/CardDAV server. Check it or leave it empty.",
       "invalid_host": "Enter just the server name, without https:// or a port.",
       "https_only": "Only encrypted addresses (https://) are allowed.",
+      "ms_invalid_tenant": "The tenant is either the directory ID or a domain such as example.org.",
+      "ms_invalid_client_id": "The application ID has the format xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.",
+      "ms_app_not_found": "Microsoft does not know this tenant or this app. Check both IDs on the app's overview page in Entra.",
+      "ms_public_client": "The app does not allow the sign-in with a code. In Entra, under Authentication, set \"Allow public client flows\" to Yes.",
+      "ms_consent": "The app lacks a permission. In Entra, under API permissions, add IMAP.AccessAsUser.All, SMTP.Send and offline_access and grant admin consent.",
+      "ms_blocked": "A Conditional Access policy of the organization blocks the sign-in with a code. An admin can exclude this account in Entra.",
+      "ms_expired": "The code has expired. Submit the form again for a new one.",
+      "ms_declined": "The sign-in was declined.",
+      "ms_mailbox": "The sign-in worked, but the mailbox refuses access. Did you sign in with the account of this address, and is IMAP switched on for the mailbox?",
+      "ms_refused": "Microsoft refused the sign-in: {detail}",
       "unknown": "Unexpected error, see the Home Assistant log."
     },
     "abort": {
       "already_configured": "This account is already set up.",
       "reauth_successful": "Re-authentication was successful.",
       "reauth_failed": "Re-authentication could not be started."
+    },
+    "progress": {
+      "microsoft_device": "Open [{url}]({url}) and enter this code:\n\n## {code}\n\nSign in with the account of the mailbox and agree. This window continues by itself afterwards; the code is valid for about 15 minutes."
     }
   },
   "options": {
@@ -190,6 +225,7 @@
         "webde": "WEB.DE",
         "posteo": "Posteo",
         "mailbox_org": "mailbox.org",
+        "microsoft": "Microsoft 365 / Outlook (work or school account)",
         "other": "Other provider (enter the servers)"
       }
     },

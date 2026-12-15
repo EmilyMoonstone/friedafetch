@@ -106,6 +106,19 @@ from .const import (
 )
 from .dav import DavAuthError, DavClient, DavError
 from .mail import ICloudMail, MailAuthError, MailError
+from .microsoft import (
+    CONF_CLIENT_ID,
+    CONF_REFRESH_TOKEN,
+    CONF_TENANT,
+    DeviceCode,
+    MicrosoftAuth,
+    MicrosoftError,
+    Tokens,
+    async_request_device_code,
+    async_wait_for_sign_in,
+    valid_client_id,
+    valid_tenant,
+)
 from .providers import (
     CONF_CALDAV_URL,
     CONF_CARDDAV_URL,
@@ -116,6 +129,7 @@ from .providers import (
     CONF_SMTP_PORT,
     CONF_SMTP_SECURITY,
     ICLOUD,
+    MICROSOFT,
     OTHER,
     PROVIDERS,
     SMTP_SSL,
@@ -168,6 +182,41 @@ STEP_REAUTH_SCHEMA = vol.Schema(
         ),
     }
 )
+_MICROSOFT_APP = {
+    vol.Optional(CONF_TENANT): TextSelector(),
+    vol.Required(CONF_CLIENT_ID): TextSelector(),
+}
+STEP_MICROSOFT_REAUTH_SCHEMA = vol.Schema(_MICROSOFT_APP)
+STEP_MICROSOFT_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_APPLE_ID): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.EMAIL, autocomplete="username")
+        ),
+        **_MICROSOFT_APP,
+    }
+)
+# what Microsoft's error numbers mean for the user; anything else shows Microsoft's own text
+_MICROSOFT_ERRORS = {
+    "7000218": "ms_public_client",
+    "700016": "ms_app_not_found",
+    "90002": "ms_app_not_found",
+    "900023": "ms_app_not_found",
+    "65001": "ms_consent",
+    "90094": "ms_consent",
+    "53003": "ms_blocked",
+    "530036": "ms_blocked",
+}
+
+
+def _microsoft_error(err: MicrosoftError) -> str:
+    """The form error for a failed sign-in."""
+    if err.aadsts in _MICROSOFT_ERRORS:
+        return _MICROSOFT_ERRORS[err.aadsts]
+    if err.error in ("expired_token", "code_expired"):
+        return "ms_expired"
+    if err.error in ("authorization_declined", "access_denied"):
+        return "ms_declined"
+    return "ms_refused" if err.error else "cannot_connect"
 
 
 OPTIONS_LOOKUP_TIMEOUT = 8  # seconds a form waits for mailbox or calendar names from iCloud
@@ -223,13 +272,15 @@ def _server_data(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, 
     return data, errors
 
 
-async def validate_credentials(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
+async def validate_credentials(
+    hass: HomeAssistant, data: dict[str, Any], oauth: MicrosoftAuth | None = None
+) -> dict[str, Any]:
     """Check the login of an account.
 
     iCloud: CalDAV decides (mail may be switched off in iCloud, then the mail tools start disabled). Other
     providers: the IMAP login decides; a calendar or contacts server given as well must accept the login too.
     """
-    login, password = data[CONF_APPLE_ID], data[CONF_APP_PASSWORD]
+    login, password = data[CONF_APPLE_ID], data[CONF_APP_PASSWORD] if oauth is None else ""
     provider = provider_of(data)
     session = async_get_clientsession(hass)
     dav = DavClient(session, login, password, timeout=REQUEST_TIMEOUT)
@@ -254,6 +305,7 @@ async def validate_credentials(hass: HomeAssistant, data: dict[str, Any]) -> dic
         timeout=REQUEST_TIMEOUT,
         ssl_context=client_context(),
         provider=provider.id,
+        oauth=oauth,
     )
     mail_ok = True
     try:
@@ -281,6 +333,23 @@ async def validate_credentials(hass: HomeAssistant, data: dict[str, Any]) -> dic
     return {"mail_available": mail_ok}
 
 
+def _initial_options(data: dict[str, Any], mail: bool) -> dict[str, Any]:
+    """The options a new account starts with."""
+    options = {
+        CONF_ENABLE_CALENDAR: DEFAULT_ENABLE_CALENDAR and has_calendar(data),
+        CONF_ENABLE_CONTACTS: DEFAULT_ENABLE_CONTACTS and has_contacts(data),
+        CONF_ENABLE_MAIL: mail,
+        CONF_ENABLE_NOTES: mail and has_notes(data),
+        CONF_READ_ONLY: DEFAULT_READ_ONLY,
+        CONF_ALLOW_SEND_MAIL: DEFAULT_ALLOW_SEND_MAIL,
+        CONF_ALLOW_DELETE: DEFAULT_ALLOW_DELETE,
+        CONF_MAX_RESULTS: DEFAULT_MAX_RESULTS,
+    }
+    if provider_of(data).id == MICROSOFT:
+        options[CONF_APPROVAL_SEND] = True  # an organisation's mailbox: nothing is sent without the user's approval
+    return options
+
+
 def _normalize_apple_id(value: str) -> str:
     return value.strip().lower()
 
@@ -294,6 +363,10 @@ class ICloudMcpConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._reauth_entry: ConfigEntry | None = None
         self._provider = ICLOUD
+        # sign-in at Microsoft: the entry's data so far, the code shown, and the task that waits for the user
+        self._microsoft: dict[str, Any] = {}
+        self._device_code: DeviceCode | None = None
+        self._sign_in: asyncio.Task[Tokens] | None = None
 
     @staticmethod
     @callback
@@ -304,6 +377,8 @@ class ICloudMcpConfigFlow(ConfigFlow, domain=DOMAIN):
         """Which provider: the servers follow from it (or the user enters them for "other")."""
         if user_input is not None:
             self._provider = user_input[CONF_PROVIDER] if user_input[CONF_PROVIDER] in PROVIDERS else ICLOUD
+            if self._provider == MICROSOFT:
+                return await self.async_step_microsoft()
             return await (self.async_step_server() if self._provider == OTHER else self.async_step_login())
         return self.async_show_form(step_id="user", data_schema=STEP_USER_SCHEMA)
 
@@ -364,25 +439,143 @@ class ICloudMcpConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.exception("Unexpected error validating the login")
             errors["base"] = "unknown"
         else:
-            mail = info["mail_available"]
             return self.async_create_entry(
-                title=login,
-                data=data,
-                options={
-                    CONF_ENABLE_CALENDAR: DEFAULT_ENABLE_CALENDAR and has_calendar(data),
-                    CONF_ENABLE_CONTACTS: DEFAULT_ENABLE_CONTACTS and has_contacts(data),
-                    CONF_ENABLE_MAIL: mail,
-                    CONF_ENABLE_NOTES: mail and has_notes(data),
-                    CONF_READ_ONLY: DEFAULT_READ_ONLY,
-                    CONF_ALLOW_SEND_MAIL: DEFAULT_ALLOW_SEND_MAIL,
-                    CONF_ALLOW_DELETE: DEFAULT_ALLOW_DELETE,
-                    CONF_MAX_RESULTS: DEFAULT_MAX_RESULTS,
-                },
+                title=login, data=data, options=_initial_options(data, info["mail_available"])
             )
+        return None
+
+    # ------------------------------------------------------------ microsoft
+    async def async_step_microsoft(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Address and the app registered in Entra; then the sign-in with a code."""
+        error: tuple[str, str] | None = None
+        if user_input is not None:
+            login = _normalize_apple_id(user_input[CONF_APPLE_ID])
+            await self.async_set_unique_id(login)
+            self._abort_if_unique_id_configured()
+            error = await self._async_start_sign_in(login, user_input)
+            if error is None:
+                return await self.async_step_microsoft_device()
+        return self._microsoft_form(user_input, error)
+
+    async def async_step_microsoft_reauth(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Microsoft refused the stored sign-in: sign in again (the app can be changed, the address cannot)."""
+        if self._reauth_entry is None:
+            return self.async_abort(reason="reauth_failed")
+        error: tuple[str, str] | None = None
+        if user_input is not None:
+            error = await self._async_start_sign_in(self._reauth_entry.data[CONF_APPLE_ID], user_input)
+            if error is None:
+                return await self.async_step_microsoft_device()
+        return self._microsoft_form(user_input or dict(self._reauth_entry.data), error)
+
+    def _microsoft_form(self, values: Mapping[str, Any] | None, error: tuple[str, str] | None) -> ConfigFlowResult:
+        """The form of a first or a repeated sign-in. error: its key and Microsoft's text."""
+        reauth = self._reauth_entry
+        return self.async_show_form(
+            step_id="microsoft_reauth" if reauth else "microsoft",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_MICROSOFT_REAUTH_SCHEMA if reauth else STEP_MICROSOFT_SCHEMA, values or {}
+            ),
+            errors={"base": error[0]} if error else {},
+            description_placeholders={
+                "help_url": PROVIDERS[MICROSOFT].help_url,
+                "apple_id": reauth.data[CONF_APPLE_ID] if reauth else "",
+                "detail": error[1] if error else "",
+            },
+        )
+
+    async def _async_start_sign_in(self, login: str, user_input: dict[str, Any]) -> tuple[str, str] | None:
+        """Ask Microsoft for a code; returns the error, if any."""
+        tenant = str(user_input.get(CONF_TENANT) or "").strip().lower() or login.rpartition("@")[2]
+        client_id = str(user_input[CONF_CLIENT_ID]).strip().lower()
+        if not valid_tenant(tenant):
+            return "ms_invalid_tenant", ""
+        if not valid_client_id(client_id):
+            return "ms_invalid_client_id", ""
+        self._microsoft = {CONF_APPLE_ID: login, CONF_TENANT: tenant, CONF_CLIENT_ID: client_id}
+        self._sign_in = None
+        try:
+            self._device_code = await async_request_device_code(async_get_clientsession(self.hass), tenant, client_id)
+        except MicrosoftError as err:
+            return _microsoft_error(err), str(err)
+        return None
+
+    async def async_step_microsoft_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show the code and wait until the user has entered it at Microsoft."""
+        code = self._device_code
+        if code is None:
+            return self.async_abort(reason="reauth_failed")
+        if self._sign_in is None:
+            self._sign_in = self.hass.async_create_task(
+                async_wait_for_sign_in(
+                    async_get_clientsession(self.hass),
+                    self._microsoft[CONF_TENANT],
+                    self._microsoft[CONF_CLIENT_ID],
+                    code,
+                ),
+                "friedafetch microsoft sign-in",
+            )
+        if not self._sign_in.done():
+            return self.async_show_progress(
+                step_id="microsoft_device",
+                progress_action="microsoft_device",
+                description_placeholders={"url": code.verification_uri, "code": code.user_code},
+                progress_task=self._sign_in,
+            )
+        return self.async_show_progress_done(next_step_id="microsoft_finish")
+
+    async def async_step_microsoft_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Signed in (or not): check the mailbox, then keep the account."""
+        error = await self._async_check_sign_in()
+        if error is not None:
+            return self._microsoft_form(self._microsoft, error)
+        login = self._microsoft[CONF_APPLE_ID]
+        if (entry := self._reauth_entry) is not None:
+            # not async_update_reload_and_abort(): the entry has an update listener, and that one ignores the token
+            self.hass.config_entries.async_update_entry(entry, data={**entry.data, **self._microsoft})
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_abort(reason="reauth_successful")
+        data = {CONF_PROVIDER: MICROSOFT, **self._microsoft, CONF_FROM_ADDRESS: login}
+        return self.async_create_entry(title=login, data=data, options=_initial_options(data, True))
+
+    async def _async_check_sign_in(self) -> tuple[str, str] | None:
+        """The result of the sign-in and a first IMAP login with it; returns the error, if any."""
+        task, self._sign_in = self._sign_in, None
+        if task is None:
+            return "unknown", ""
+        tenant, client_id = self._microsoft[CONF_TENANT], self._microsoft[CONF_CLIENT_ID]
+
+        def keep(_old: str, new: str) -> None:
+            self._microsoft[CONF_REFRESH_TOKEN] = new
+
+        try:
+            tokens = await task
+            refresh_token = tokens.refresh_token or ""
+            self._microsoft[CONF_REFRESH_TOKEN] = refresh_token
+            auth = MicrosoftAuth(
+                async_get_clientsession(self.hass),
+                tenant,
+                client_id,
+                refresh_token,
+                tokens=tokens,
+                on_new_refresh_token=keep,
+            )
+            await validate_credentials(self.hass, {CONF_PROVIDER: MICROSOFT, **self._microsoft}, auth)
+        except MicrosoftError as err:
+            return _microsoft_error(err), str(err)
+        except InvalidAuth:
+            return "ms_mailbox", ""
+        except CannotConnect:
+            return "cannot_connect", ""
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Unexpected error during the Microsoft sign-in")
+            return "unknown", ""
         return None
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         self._reauth_entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        if self._reauth_entry is not None and provider_of(self._reauth_entry.data).id == MICROSOFT:
+            return await self.async_step_microsoft_reauth()
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
