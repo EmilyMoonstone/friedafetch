@@ -73,6 +73,9 @@ DEFAULT_SEND_MAX_RECIPIENTS = 10
 DEFAULT_SEND_ALLOW_BCC = True
 SEND_POLICIES = ("any", "contacts", "allowlist")
 
+# New mail in the inbox (every account with mail switched on), see new_mail.py
+NEW_MAIL_EVENT = "friedafetch_new_mail"
+
 # Audit log
 AUDIT_EVENT = "friedafetch_action"
 AUDIT_MAX_ENTRIES = 500

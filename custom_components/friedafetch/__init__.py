@@ -73,6 +73,7 @@ from .mail import ICloudMail, MailAuthError, MailError
 from .mcp_http import STREAMABLE_API
 from .mcp_http import async_register as async_register_mcp_http
 from .microsoft import CONF_CLIENT_ID, CONF_REFRESH_TOKEN, CONF_TENANT, MicrosoftAuth
+from .new_mail import NewMailWatcher
 from .notes import ICloudNotes
 from .providers import (
     CONF_PROVIDER,
@@ -248,6 +249,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ICloudConfigEntry) -> bo
     clients.restore_locks(stored.get("locks"))
     clients.on_change = changed("overview")
     state.register("locks", clients.export_locks)
+    watcher = None
+    if opts.get(CONF_ENABLE_MAIL, DEFAULT_ENABLE_MAIL):
+        watcher = NewMailWatcher(
+            hass, entry, clients.mail, entry.data[CONF_APPLE_ID], stored.get("new_mail"), state.changed
+        )
+        state.register("new_mail", watcher.export)
     entry.async_on_unload(state.async_flush)
     audit = AuditLog(hass, entry.entry_id, entry.data[CONF_APPLE_ID])
     await audit.async_load()
@@ -312,6 +319,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ICloudConfigEntry) -> bo
                     raise ConfigEntryError(f"LLM API '{api_id}' already registered") from err
         entry.async_on_unload(unregister)
     entry.async_on_unload(clients.mail.async_close)
+    if watcher is not None:
+        watcher.async_start()
     clients.loaded_with = _reload_relevant(entry)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 

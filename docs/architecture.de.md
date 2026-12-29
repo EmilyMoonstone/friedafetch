@@ -127,7 +127,7 @@ flowchart LR
 | IMAP | der Server des Kontos aus seinem Anbieter-Profil oder von Hand eingetragen, Port 993 mit TLS ab dem ersten Byte, z. B. `imap.mail.me.com`, `imap.gmail.com` (aioimaplib); mit Frieda Postfach zusätzlich eine Sitzung für Hintergrundarbeit und eine IDLE-Sitzung für Push; CONDSTORE/QRESYNC (RFC 7162), wo der Server sie anbietet | ebenso |
 | SMTP | der Server des Kontos, Port 465 mit TLS oder 587 mit STARTTLS, z. B. `smtp.mail.me.com`, `smtp.gmail.com` (aiosmtplib) | ebenso |
 | AI Task | `ai_task.async_generate_data` / Dienst `ai_task.generate_data` | HA-intern; der Anbieter der Entität verwaltet eigene Zugangsdaten |
-| Ereignisse | `friedafetch_action` (jede schreibende Aktion), Mobile-Action-Ereignisse für Freigaben; mit Frieda Postfach `friedafetch_mail_rule_matched`, `friedafetch_mail_rated`, `friedafetch_mail_important` sowie `mobile_app_notification_action` für die Knöpfe seiner Benachrichtigungen (`FRIEDA_POSTFACH_<aktion>_<id>`) | HA-Event-Bus |
+| Ereignisse | `friedafetch_action` (jede schreibende Aktion), `friedafetch_new_mail` (jede neue Mail im Posteingang), Mobile-Action-Ereignisse für Freigaben; mit Frieda Postfach `friedafetch_mail_rule_matched`, `friedafetch_mail_rated`, `friedafetch_mail_important` sowie `mobile_app_notification_action` für die Knöpfe seiner Benachrichtigungen (`FRIEDA_POSTFACH_<aktion>_<id>`) | HA-Event-Bus |
 
 ---
 
@@ -206,7 +206,8 @@ flowchart TB
 | `mail.py`, `notes.py` | IMAP (aioimaplib, eigene Verbindungsverwaltung, `BODY.PEEK`; Fähigkeiten nach dem Login gelesen; CONDSTORE `STATUS … HIGHESTMODSEQ` und `CHANGEDSINCE`, QRESYNC `VANISHED`; eine ruhende Verbindung wird per NOOP geprüft, eine abgerissene sofort erkannt und ersetzt, eine Befehls-Zeitüberschreitung einmal auf neuer Verbindung wiederholt; Abgleich und Suche öffnen einen Ordner neu, damit sie Änderungen anderer Geräte sehen), Versand per SMTP, Notizen über das IMAP-Postfach „Notes“. |
 | `guard.py` | Stundenkontingente, Empfänger-Richtlinie (alle / Kontakte / Positivliste), geschützte und verborgene Kalender/Postfächer. |
 | `approvals.py` | Parkt kritische Aufrufe (Senden, Löschen, Massenaktionen), benachrichtigt (persistent + mobile Benachrichtigung mit Aktionen), führt nach Freigabe aus, verfällt nach einer Frist; verzögertes Senden als Anfrage, die sich nach Ablauf der Verzögerung selbst ausführt. |
-| `state.py` | Speicher pro Konto für Kontingent-Verbrauch, Injection-Sperren und die Freigabeliste (kurz nach jeder Änderung und beim Entladen geschrieben). |
+| `state.py` | Speicher pro Konto für Kontingent-Verbrauch, Injection-Sperren, die Freigabeliste und die zuletzt gesehene Mail (kurz nach jeder Änderung und beim Entladen geschrieben). |
+| `new_mail.py` | Schaut alle zehn Minuten in den Posteingang (STATUS, dann die Kopfzeilen der UIDs oberhalb der zuletzt gesehenen) und feuert `friedafetch_new_mail`; letzte UID und UIDVALIDITY gehören zum Kontozustand. |
 | `audit.py` | Ringpuffer (500) schreibender Aktionen pro Konto, Ereignis `friedafetch_action`. |
 | `live.py` | Live-Signal für die Panels (Konto + Thema), über das WebSocket-Abo weitergereicht. |
 | `usage.py` | Zähler pro Konto (Tag, Tool, Herkunft) und bekannte MCP-Clients – nur Zahlen. |

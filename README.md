@@ -460,6 +460,10 @@ connection and show the same account switch in their panels, with the names from
 - **Change log:** every writing tool call and every rule run with hits or errors (marked manual or automatic) is recorded (time, client, Home Assistant user, tool,
   shortened parameters without message bodies, result) in the "Change log" card of the panel and fired as the event
   `friedafetch_action`, so an automation can notify you, e.g. when more than ten mails are deleted at once.
+- **New mail as an event:** every account with mail switched on looks into its inbox every ten minutes (read only, no
+  mail is marked as read) and fires `friedafetch_new_mail` once per new message, with `account`, `from_name`,
+  `from_address`, `subject`, `date`, `uid` and `folder` – never the text. Mail that arrived while Home Assistant was
+  down follows after the start; mail from before the first look is not reported. The sender is what the mail claims.
 - **Approvals (human in the loop, options → Approvals):** sending, deleting and mass mail actions above a threshold
   can be parked instead of executed. Home Assistant shows a notification (optionally an actionable push on your phone
   with Approve/Deny) and the "Approvals" card in the panel lists the request; after approval Home Assistant runs the

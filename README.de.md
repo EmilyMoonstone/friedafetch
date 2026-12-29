@@ -491,6 +491,11 @@ hast, nutzen dessen Verbindung und zeigen im Panel dieselbe Kontoauswahl mit den
   manuell oder automatisch) wird mit Zeit, Client, HA-Benutzer, Tool,
   gekürzten Parametern (ohne Mail-Inhalte) und Ergebnis in der Karte „Änderungsprotokoll“ des Panels protokolliert und als
   Ereignis `friedafetch_action` gefeuert; eine Automation kann dich so z. B. bei Massenlöschungen benachrichtigen.
+- **Neue Mails als Ereignis:** Jedes Konto mit eingeschalteter Mail schaut alle zehn Minuten in den Posteingang (nur
+  lesend, nichts wird als gelesen markiert) und feuert je neuer Mail einmal `friedafetch_new_mail` mit `account`,
+  `from_name`, `from_address`, `subject`, `date`, `uid` und `folder` – nie den Text. Mails, die während eines
+  Neustarts ankamen, folgen danach; Mails von vor dem ersten Blick werden nicht gemeldet. Der Absender ist der, den
+  die Mail angibt.
 - **Freigaben (Human-in-the-Loop, Optionen → Freigaben):** Senden, Löschen und Mail-Massenaktionen oberhalb einer
   Schwelle können geparkt statt ausgeführt werden. Home Assistant zeigt eine Benachrichtigung (optional ein Push mit
   Freigeben/Ablehnen-Buttons auf dem Handy), die Karte „Freigaben“ im Panel listet die Anfrage; nach Freigabe führt

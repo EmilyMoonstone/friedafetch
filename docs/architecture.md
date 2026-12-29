@@ -127,7 +127,7 @@ flowchart LR
 | IMAP | the account's server from its provider profile or entered by hand, port 993 with TLS from the first byte, e.g. `imap.mail.me.com`, `imap.gmail.com` (aioimaplib); with Frieda Postfach also one session for background work and one IDLE session for push; CONDSTORE/QRESYNC (RFC 7162) where the server offers them | same |
 | SMTP | the account's server, port 465 with TLS or 587 with STARTTLS, e.g. `smtp.mail.me.com`, `smtp.gmail.com` (aiosmtplib) | same |
 | AI Task | `ai_task.async_generate_data` / service `ai_task.generate_data` | HA-internal; the entity's provider handles its own credentials |
-| Events | `friedafetch_action` (every writing action), mobile action events for approvals; with Frieda Postfach `friedafetch_mail_rule_matched`, `friedafetch_mail_rated`, `friedafetch_mail_important`, and `mobile_app_notification_action` for its notification buttons (`FRIEDA_POSTFACH_<action>_<id>`) | HA event bus |
+| Events | `friedafetch_action` (every writing action), `friedafetch_new_mail` (every new message in an inbox), mobile action events for approvals; with Frieda Postfach `friedafetch_mail_rule_matched`, `friedafetch_mail_rated`, `friedafetch_mail_important`, and `mobile_app_notification_action` for its notification buttons (`FRIEDA_POSTFACH_<action>_<id>`) | HA event bus |
 
 ---
 
@@ -206,7 +206,8 @@ flowchart TB
 | `mail.py`, `notes.py` | IMAP (aioimaplib, own connection handling, `BODY.PEEK`; capabilities read after login; CONDSTORE `STATUS … HIGHESTMODSEQ` and `CHANGEDSINCE`, QRESYNC `VANISHED`; a quiet connection is checked with NOOP, a broken one is noticed at once and replaced, a command timeout is retried once on a new connection; looks and searches open a folder again so they see other devices' changes), SMTP sending, notes via the IMAP “Notes” mailbox. |
 | `guard.py` | Hourly quotas, recipient policy (any / contacts / allow list), protected and hidden calendars/mailboxes. |
 | `approvals.py` | Parks critical calls (send, delete, mass actions), notifies (persistent + actionable mobile notification), executes on approval, expires after a timeout; delayed sending as a request that executes itself when the delay is over. |
-| `state.py` | Per-account store for quota usage, injection locks and the approval list (written shortly after each change and on unload). |
+| `state.py` | Per-account store for quota usage, injection locks, the approval list and the last mail seen (written shortly after each change and on unload). |
+| `new_mail.py` | Looks into the inbox every ten minutes (STATUS, then the headers of UIDs above the last one seen) and fires `friedafetch_new_mail`; the last UID and UIDVALIDITY are part of the account state. |
 | `audit.py` | Ring buffer (500) of writing actions per account, event `friedafetch_action`. |
 | `live.py` | Live-update signal for the panels (account + topic), forwarded by the websocket subscription. |
 | `usage.py` | Counters per account (day, tool, source) and known MCP clients – counts only. |

@@ -38,3 +38,10 @@ def mock_mail_login() -> Generator[AsyncMock]:
         new_callable=AsyncMock,
     ) as mocked:
         yield mocked
+
+
+@pytest.fixture(autouse=True)
+def look_for_new_mail() -> Generator[None]:
+    """No look for new mail where a test turns the clock forward (test_new_mail.py overrides this)."""
+    with patch("custom_components.friedafetch.new_mail.NewMailWatcher.async_look", new_callable=AsyncMock):
+        yield
